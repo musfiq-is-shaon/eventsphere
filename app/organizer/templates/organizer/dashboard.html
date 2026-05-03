@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard | EventSphere Organizer</title>
+    <link
+      href="{{ url_for('static', path='css/dashboard.css') }}"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <nav class="sidebar">
+      <h2>EventSphere</h2>
+      <p class="role-badge">Organizer</p>
+      <ul>
+        <li>
+          <a href="{{ url_for('dashboard') }}" class="active">Dashboard</a>
+        </li>
+        <li><a href="{{ url_for('creategig') }}">Create Gig</a></li>
+        <li><a href="{{ url_for('message') }}">Messages</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header>
+        <h1>Welcome back, {{user.company_name}}</h1>
+        <button
+          class="btn-primary"
+          onclick="window.location.href='{{ url_for('creategig') }}'"
+        >
+          + New Service
+        </button>
+      </header>
+
+      <section class="stats-grid">
+        <div class="stat-card">
+          <h3>Total Earnings</h3>
+          <p class="stat-value">
+            ${{ analytics.total_earnings | default(0.0) }}
+          </p>
+        </div>
+        <div class="stat-card">
+          <h3>Completed Events</h3>
+          <p class="stat-value">{{analytics.total_events | default(0)}}</p>
+        </div>
+        <div class="stat-card">
+          <h3>Average Rating</h3>
+          <p class="stat-value">{{rating}} <span>★</span></p>
+        </div>
+      </section>
+
+      <section class="dashboard-section">
+        <div class="section-header">
+          <h2>Action Required: Pending Orders</h2>
+          <span class="badge warning">{{ pending|length }} Pending</span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Event Date</th>
+                <th>Service Requested</th>
+                <th>Total Price</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if pending|length == 0 %}
+              <tr>
+                <td colspan="6" style="text-align: center; color: #666">
+                  No pending orders.
+                </td>
+              </tr>
+              {% endif %} {% for item in pending %}
+              <tr>
+                <td>{{ item.order.id if item.order else item.id }}</td>
+
+                <td>
+                  {{ item.customer.full_name if item.customer else
+                  item.customer_id }} {% if item.customer and
+                  (item.customer.email or item.customer.phone) %}
+                  <div style="font-size: 0.85em; color: #666; margin-top: 4px">
+                    {% if item.customer.email %}{{ item.customer.email }}{%
+                    endif %} {% if item.customer.email and item.customer.phone %}
+                    · {% endif %} {% if item.customer.phone %}{{
+                    item.customer.phone }}{% endif %}
+                  </div>
+                  {% endif %}
+                </td>
+
+                <td>
+                  {{ item.event_date.strftime('%b %d, %Y') if item.event_date
+                  else "N/A" }}
+                </td>
+
+                <td>
+                  {{ item.order.listing.title if item.order and item.order.listing
+                  else "N/A" }}
+                </td>
+
+                <td>
+                  ${{ "{:,.2f}".format(item.order.final_total_price or 0.0) if
+                  item.order else "0.00" }}
+                </td>
+
+                <td>
+                  <div class="action-buttons">
+                    <button
+                      class="btn-sm success"
+                      onclick="updateStatus('{{ item.id }}', 'confirmed')"
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      class="btn-sm danger"
+                      onclick="updateStatus('{{ item.id }}', 'declined')"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="grid-2-col">
+        <section class="dashboard-section">
+          <h2>Your Active Gigs</h2>
+          <div class="gigs-grid">
+            {% if gigs|length<1 %}
+            <h4># No active Services</h4>
+            {% endif %} {% for gig in gigs %}
+            <div class="gig-card">
+              {% if gig.images and gig.images|length > 0 %}
+              <img src="{{ gig.images[0].image_url }}" alt="{{ gig.title }}" />
+              {% else %}
+              <img
+                src="/static/images/default-gig.jpg"
+                alt="No image available"
+              />
+              {% endif %}
+
+              <div class="gig-info">
+                <span class="category">{{ gig.category }}</span>
+
+                <h4>{{ gig.title }}</h4>
+
+                <p class="price">
+                  From ${{ "{:,.2f}".format(gig.base_price) }}
+                </p>
+
+                {% if gig.is_deleted %}
+                <span class="status-dot inactive"></span> Removed {% else %}
+                <span class="status-dot active"></span> Active {% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section class="dashboard-section">
+          <h2>Recent Reviews</h2>
+          <div class="reviews-list">
+            {% if recent_reviews|length == 0 %}
+            <p style="color: #666">No reviews yet.</p>
+            {% endif %} {% for r in recent_reviews %}
+            <div class="review-card">
+              <div class="review-header">
+                <span class="stars">
+                  {% for n in range(1, 6) %} {% if n <= r.rating %}★{% else %}☆{%
+                  endif %} {% endfor %}
+                </span>
+                <span class="date">
+                  {{ r.event_date.strftime('%b %d, %Y') if r.event_date else
+                  '—' }}
+                </span>
+              </div>
+              <p class="comment">
+                {% if r.comment %} "{{ r.comment }}" {% else %} — {% endif %}
+              </p>
+              <p class="reviewer">
+                - {{ r.customer_name }} ({{ r.event_id }})
+              </p>
+              {% if r.customer_email or r.customer_phone %}
+              <p style="font-size: 0.85em; color: #666; margin: 0.25rem 0 0">
+                {% if r.customer_email %}{{ r.customer_email }}{% endif %} {%
+                if r.customer_email and r.customer_phone %} · {% endif %} {%
+                if r.customer_phone %}{{ r.customer_phone }}{% endif %}
+              </p>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+
+      <section class="dashboard-section">
+        <h2>Completed Event History</h2>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Event ID</th>
+                <th>Date Completed</th>
+                <th>Customer</th>
+                <th>Status</th>
+                <th>Net Profit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if completed|length == 0 %}
+              <tr>
+                <td colspan="5" style="text-align: center; color: #666">
+                  No completed events yet.
+                </td>
+              </tr>
+              {% endif %} {% for item in completed %}
+              <tr>
+                <td>{{ item.id }}</td>
+
+                <td>
+                  {{ item.event_date.strftime('%b %d, %Y') if item.event_date
+                  else "N/A" }}
+                </td>
+
+                <td>
+                  {{ item.customer.full_name if item.customer else item.customer_id
+                  }} {% if item.customer and (item.customer.email or
+                  item.customer.phone) %}
+                  <div style="font-size: 0.85em; color: #666; margin-top: 4px">
+                    {% if item.customer.email %}{{ item.customer.email }}{%
+                    endif %} {% if item.customer.email and item.customer.phone %}
+                    · {% endif %} {% if item.customer.phone %}{{
+                    item.customer.phone }}{% endif %}
+                  </div>
+                  {% endif %}
+                </td>
+
+                <td>
+                  <span class="status completed">{{ item.status.value }}</span>
+                </td>
+
+                <td>
+                  {% if item.order %} ${{
+                  "{:,.2f}".format(item.order.final_total_price) }} {% else %}
+                  $0.00 {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <form
+      method="post"
+      action="{{ url_for('organizer_pending_event_action') }}"
+      id="organizerPendingActionForm"
+      style="display: none"
+    >
+      <input type="hidden" name="event_id" id="organizerPendingEventId" />
+      <input type="hidden" name="action" id="organizerPendingAction" />
+    </form>
+    <script>
+      function updateStatus(eventId, action) {
+        const normalized =
+          action === "confirmed"
+            ? "confirm"
+            : action === "declined"
+              ? "decline"
+              : action;
+        if (normalized !== "confirm" && normalized !== "decline") return;
+        document.getElementById("organizerPendingEventId").value = eventId;
+        document.getElementById("organizerPendingAction").value = normalized;
+        document.getElementById("organizerPendingActionForm").submit();
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin | EventSphere</title>
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <link href="/assets/css/dashboard.css" rel="stylesheet" />
+  </head>
+  <body>
+    {% include "partials/nav.html" %}
+
+    <main class="main-content">
+      <header>
+        <h1>Admin</h1>
+        <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+          <button class="btn-primary" type="button" id="tabBtnListings">Listings</button>
+          <button class="btn-primary" type="button" id="tabBtnOrders">Orders</button>
+          <button class="btn-primary" type="button" id="tabBtnUsers">Users</button>
+        </div>
+      </header>
+
+      <section class="dashboard-section" id="tabListings">
+        <div class="section-header">
+          <h2>Listings</h2>
+          <span class="badge warning">{{ listings|length }} Total</span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Org</th>
+                <th>Title</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if not listings %}
+              <tr>
+                <td colspan="6">No listings.</td>
+              </tr>
+              {% endif %}
+              {% for sl, company_name in listings %}
+              <tr>
+                <td>{{ sl.id }}</td>
+                <td>{{ company_name or sl.org_id }}</td>
+                <td>{{ sl.title }}</td>
+                <td>${{ "{:,.2f}".format(sl.base_price) }}</td>
+                <td>
+                  {% if sl.is_deleted %}
+                  <span class="status" style="background:#fee2e2;color:#991b1b">Deleted</span>
+                  {% else %}
+                  <span class="status completed">Active</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <form method="post" action="/admin/ui/listings/{{ sl.id }}/toggle-delete" style="display:inline">
+                    <input type="hidden" name="tab" class="tabField" value="listings" />
+                    <button class="btn-sm {{ 'success' if sl.is_deleted else 'danger' }}" type="submit">
+                      {{ "Restore" if sl.is_deleted else "Delete" }}
+                    </button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="dashboard-section" id="tabOrders" style="display:none">
+        <div class="section-header">
+          <h2>Orders</h2>
+          <span class="badge warning">{{ orders|length }} Total</span>
+          <div style="margin-left:auto;display:flex;gap:.5rem;flex-wrap:wrap">
+            <a class="btn-sm success" href="/reports/orders.csv">CSV</a>
+            <a class="btn-sm success" href="/reports/orders.pdf">PDF</a>
+            <form method="post" action="/admin/ui/send-customer-reminders" style="display:inline">
+              <input type="hidden" name="tab" class="tabField" value="orders" />
+              <button class="btn-sm danger" type="submit">Send reminders</button>
+            </form>
+          </div>
+        </div>
+        {% if task_result %}
+        <div class="table-container" style="padding:1rem 1.5rem;margin-bottom:1rem">
+          <div style="font-weight:700;margin-bottom:.35rem">Reminder run</div>
+          <div style="color:#475569;font-size:.9rem">
+            Mode: {{ task_result.mode }} |
+            Sent: {{ task_result.sent|length }} |
+            Skipped: {{ task_result.skipped|length }} |
+            Failed: {{ task_result.failed|length }}
+          </div>
+        </div>
+        {% endif %}
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Customer</th>
+                <th>Org</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th>Pay</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if not orders %}
+              <tr>
+                <td colspan="7">No orders.</td>
+              </tr>
+              {% endif %}
+              {% for eo in orders %}
+              {% set ev = eo.event %}
+              <tr>
+                <td>{{ eo.id }}</td>
+                <td>{{ ev.customer.full_name if ev and ev.customer else "" }}</td>
+                <td>{{ ev.organizer.company_name if ev and ev.organizer else "" }}</td>
+                <td>{{ ev.event_date if ev else "N/A" }}</td>
+                <td>{{ ev.status if ev else "N/A" }}</td>
+                <td>{{ eo.payment_status or "N/A" }}</td>
+                <td>
+                  {% set base = eo.base_price_at_booking %}
+                  {% set addons_total = (eo.selections | map(attribute="unit_price") | sum) if eo.selections else 0 %}
+                  ${{ "{:,.2f}".format(base + addons_total) }}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="dashboard-section" id="tabUsers" style="display:none">
+        <div class="section-header">
+          <h2>Users</h2>
+          <span class="badge warning">{{ users|length }} Total</span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if not users %}
+              <tr>
+                <td colspan="5">No users.</td>
+              </tr>
+              {% endif %}
+              {% for u, s in users %}
+              {% set st = s.status if s else "Active" %}
+              {% set next = "Suspended" if st == "Active" else "Active" %}
+              <tr>
+                <td>{{ u.id }}</td>
+                <td>{{ u.username }}</td>
+                <td>{{ u.role }}</td>
+                <td>{{ st }}</td>
+                <td>
+                  <form method="post" action="/admin/ui/users/{{ u.id }}/status" style="display:inline">
+                    <input type="hidden" name="status" value="{{ next }}" />
+                    <input type="hidden" name="reason" value="" />
+                    <input type="hidden" name="tab" class="tabField" value="users" />
+                    <button class="btn-sm success" type="submit">{{ "Ban" if st == "Active" else "Unban" }}</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      // If this page was restored from the back/forward cache after logout,
+      // force a reload so the server can redirect to /admin/login.
+      window.addEventListener("pageshow", function (event) {
+        if (event && event.persisted) {
+          window.location.reload();
+          return;
+        }
+        try {
+          const nav = performance.getEntriesByType("navigation");
+          if (nav && nav.length && nav[0].type === "back_forward") {
+            window.location.reload();
+          }
+        } catch (e) {
+          // ignore
+        }
+      });
+
+      const tabListings = document.getElementById("tabListings");
+      const tabOrders = document.getElementById("tabOrders");
+      const tabUsers = document.getElementById("tabUsers");
+      const btnListings = document.getElementById("tabBtnListings");
+      const btnOrders = document.getElementById("tabBtnOrders");
+      const btnUsers = document.getElementById("tabBtnUsers");
+
+      function setTabFields(value) {
+        document.querySelectorAll(".tabField").forEach((el) => {
+          el.value = value;
+        });
+      }
+
+      function showTab(name) {
+        tabListings.style.display = name === "listings" ? "block" : "none";
+        tabOrders.style.display = name === "orders" ? "block" : "none";
+        tabUsers.style.display = name === "users" ? "block" : "none";
+        btnListings.className = "btn-primary";
+        btnOrders.className = "btn-primary";
+        btnUsers.className = "btn-primary";
+        btnListings.style.opacity = name === "listings" ? "1" : "0.55";
+        btnOrders.style.opacity = name === "orders" ? "1" : "0.55";
+        btnUsers.style.opacity = name === "users" ? "1" : "0.55";
+        setTabFields(name);
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", name);
+        history.replaceState(null, "", url.toString());
+      }
+
+      btnListings.onclick = () => showTab("listings");
+      btnOrders.onclick = () => showTab("orders");
+      btnUsers.onclick = () => showTab("users");
+
+      const params = new URLSearchParams(window.location.search);
+      const initial = params.get("tab");
+      const initialFromServer = "{{ initial_tab if initial_tab is defined else '' }}";
+      if (initial === "orders" || initial === "users" || initial === "listings") {
+        showTab(initial);
+      } else if (initialFromServer === "orders" || initialFromServer === "users" || initialFromServer === "listings") {
+        showTab(initialFromServer);
+      } else {
+        showTab("listings");
+      }
+    </script>
+  </body>
+</html>

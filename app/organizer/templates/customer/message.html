@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Messages | EventSphere</title>
+    <link
+      href="{{ url_for('static', path='css/message.css') }}"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <nav class="sidebar">
+      <h2>EventSphere</h2>
+      <p class="role-badge">Customer</p>
+      <ul>
+        <li><a href="/customer/chatbot">AI Assistant</a></li>
+        <li><a href="/customer/message" class="active">Messages</a></li>
+      </ul>
+    </nav>
+
+    <main class="chat-container">
+      <aside class="chat-sidebar">
+        <div class="chat-header">
+          <h3>Your vendor threads</h3>
+        </div>
+        <div class="contact-list">
+          {% for room in rooms %}
+          <div
+            class="contact {% if loop.first %}active{% endif %}"
+            role="button"
+            tabindex="0"
+            data-room-id="{{ room.id }}"
+            data-vendor-label="{{ (room.organizer.company_name if room.organizer else room.org_id) | e }}"
+            onclick="loadThreadFromContact(this)"
+          >
+            <h4>
+              {{ room.organizer.company_name if room.organizer else room.org_id }}
+            </h4>
+            <p>Event: {{ room.event_id }}</p>
+            <span class="time">Active</span>
+          </div>
+          {% endfor %}
+        </div>
+      </aside>
+
+      <section class="chat-window">
+        <div class="chat-header">
+          {% if rooms %}
+          <h3>
+            {{ rooms[0].organizer.company_name if rooms[0].organizer else rooms[0].org_id }}
+            <span>(Room: {{ rooms[0].id }})</span>
+          </h3>
+          {% else %}
+          <h3>No conversations yet</h3>
+          {% endif %}
+        </div>
+
+        <div class="messages-area" id="msgArea"></div>
+
+        <div
+          class="chat-input-area"
+          {%
+          if
+          not
+          rooms
+          %}style="display: none;"
+          {%
+          endif
+          %}
+        >
+          <input type="text" id="msgInput" placeholder="Type a message..." />
+          <button class="btn-send" onclick="sendMessage()">Send</button>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      let activeRoomId = null;
+
+      function loadThreadFromContact(el) {
+        const roomId = el.dataset.roomId;
+        const label = el.dataset.vendorLabel || "Vendor";
+        loadChat(roomId, label, el);
+      }
+
+      async function loadChat(roomId, vendorLabel, clickedElement) {
+        activeRoomId = roomId;
+        document.querySelectorAll(".contact").forEach((e) => e.classList.remove("active"));
+        if (clickedElement) clickedElement.classList.add("active");
+
+        const headerH3 = document.querySelector(".chat-window .chat-header h3");
+        if (headerH3) {
+          headerH3.innerHTML = `${vendorLabel} <span>(Room: ${roomId})</span>`;
+        }
+        const inputArea = document.querySelector(".chat-input-area");
+        if (inputArea) inputArea.style.display = "flex";
+
+        const area = document.getElementById("msgArea");
+        area.innerHTML =
+          "<p style='text-align:center; color:gray;'>Loading messages...</p>";
+
+        try {
+          const response = await fetch(`/customer/messages/${roomId}`, {
+            credentials: "include",
+          });
+          if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+          const data = await response.json();
+          area.innerHTML = "";
+          if (!data.messages || data.messages.length === 0) {
+            area.innerHTML =
+              "<p style='text-align:center; color:gray;'>No messages yet. Say hi!</p>";
+          } else {
+            data.messages.forEach((msg) => {
+              const msgDiv = document.createElement("div");
+              msgDiv.className = msg.is_mine ? "message sent" : "message received";
+              msgDiv.innerHTML = `<p>${msg.text}</p><span class="timestamp">${msg.time}</span>`;
+              area.appendChild(msgDiv);
+            });
+          }
+          area.scrollTop = area.scrollHeight;
+        } catch (error) {
+          console.error("Error loading chat:", error);
+          area.innerHTML = `<p style='color:red; text-align:center;'>Failed to load messages. (${error.message})</p>`;
+        }
+      }
+
+      async function sendMessage() {
+        const input = document.getElementById("msgInput");
+        const area = document.getElementById("msgArea");
+        const text = input.value.trim();
+        if (text === "" || !activeRoomId) return;
+
+        const formData = new FormData();
+        formData.append("room_id", activeRoomId);
+        formData.append("text", text);
+
+        try {
+          const response = await fetch("/customer/message", {
+            method: "POST",
+            body: formData,
+            credentials: "include",
+          });
+          if (response.ok) {
+            const msgDiv = document.createElement("div");
+            msgDiv.className = "message sent";
+            const now = new Date();
+            const timeString = now.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            msgDiv.innerHTML = `<p>${text}</p><span class="timestamp">${timeString}</span>`;
+            area.appendChild(msgDiv);
+            input.value = "";
+            area.scrollTop = area.scrollHeight;
+          } else {
+            alert(`Failed to send message. HTTP Status: ${response.status}`);
+          }
+        } catch (error) {
+          console.error("Error:", error);
+        }
+      }
+
+      document
+        .getElementById("msgInput")
+        .addEventListener("keypress", function (e) {
+          if (e.key === "Enter") sendMessage();
+        });
+
+      window.onload = () => {
+        const firstContact = document.querySelector(".contact");
+        const inputArea = document.querySelector(".chat-input-area");
+        if (firstContact) {
+          firstContact.click();
+        } else if (inputArea) {
+          inputArea.style.display = "none";
+        }
+      };
+    </script>
+  </body>
+</html>
